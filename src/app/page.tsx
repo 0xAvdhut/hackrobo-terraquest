@@ -1,21 +1,71 @@
 "use client";
+import React from "react";
 import VideoFeed from "../components/VideoFeed";
 import SensorPanel from "../components/SensorPanel";
+import MatrixRain from "@/components/MatrixRain";
+import Header from "@/components/Header";
+import FooterBar from "@/components/FooterBar";
+import SystemConsole from "@/components/SystemConsole";
+import ControlPad from "@/components/ControlPad";
+import SettingsModal from "@/components/SettingsModal";
+import { useApiBase } from "@/lib/useApiBase";
+import MissionStatus from "@/components/MissionStatus";
+import ThermalAnomalyPanels from "@/components/ThermalAnomalyPanels";
 
 export default function Page() {
-  const apiBase =
-    process.env.NEXT_PUBLIC_API_BASE || "http://192.168.1.45:5000";
+  const [apiBase, setApiBase] = useApiBase(
+    process.env.NEXT_PUBLIC_API_BASE || "http://localhost:5000"
+  );
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
 
   return (
-    <main className="p-6 font-sans">
-      <h1 className="text-2xl font-bold mb-4">Real-time Robot Dashboard</h1>
-      <p className="text-gray-500 mb-6">
-        [TEAM STRAWHATS] Frontend hosted on Vercel — connects to your Pi on LAN
-      </p>
+    <main className="min-h-screen bg-black text-green-400 relative">
+      <MatrixRain />
+      <div className="relative z-10">
+        <Header
+          projectTitle="Project Sentinel"
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
-      <div className="grid gap-6 grid-cols-1 md:grid-cols-2">
-        <VideoFeed apiBase={apiBase} />
-        <SensorPanel apiBase={apiBase} />
+      <div className="mx-auto max-w-7xl px-4 py-6 grid gap-4 grid-cols-12">
+        {/* Left panel - System Console */}
+        <div className="col-span-12 lg:col-span-3 space-y-4">
+          <SystemConsole apiBase={apiBase} />
+          <ControlPad apiBase={apiBase} />
+        </div>
+
+        {/* Center panel - Video Feed */}
+        <div className="col-span-12 lg:col-span-6">
+          <VideoFeed apiBase={apiBase} filterMode="matrix" overlayEnabled={true} />
+        </div>
+
+        {/* Right panel - Sensors */}
+        <div className="col-span-12 lg:col-span-3 space-y-4">
+          <SensorPanel apiBase={apiBase} />
+        </div>
+      </div>
+
+      {/* Bottom panels */}
+      <div className="mx-auto max-w-7xl px-4 pb-6 grid gap-4 grid-cols-12">
+        {/* Mission Status */}
+        <div className="col-span-12 md:col-span-4">
+          <MissionStatus />
+        </div>
+
+        {/* Thermal and Anomaly Panels */}
+        <div className="col-span-12 md:col-span-8">
+          <ThermalAnomalyPanels />
+        </div>
+      </div>
+
+        <FooterBar />
+
+        <SettingsModal
+          open={settingsOpen}
+          apiBase={apiBase}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(v) => setApiBase(v)}
+        />
       </div>
     </main>
   );
