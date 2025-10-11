@@ -1,17 +1,24 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { getSocket } from "../lib/socket";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import {
   Thermometer,
-  Droplets,
-  ArrowRightLeft,
+  Zap,
+  Compass,
+  Wifi,
+  Target,
   RefreshCw,
   XCircle,
   CheckCircle,
 } from "lucide-react";
 
 type SensorData = {
+  temperature?: number;
+  gasLevel?: number;
+  tiltAngle?: number;
+  emf?: number;
+  proximity?: number;
+  // Support for various sensor formats from your server
   DHT11?: { temperature: number; humidity: number };
   MPU6050?: {
     accelX: number;
@@ -22,207 +29,189 @@ type SensorData = {
     gyroZ: number;
   };
   Ultrasonic?: Record<string, number>;
+  // Direct sensor values
+  temp?: number;
+  gas?: number;
+  tilt?: number;
+  emf?: number;
+  distance?: number;
 };
 
-// Helper function to determine the color of the ultrasonic sensor display for both light and dark modes
-const getDistanceColor = (distance: number) => {
-  if (distance < 20)
-    return "bg-red-100 border-red-300 text-red-800 dark:bg-red-900/50 dark:border-red-700 dark:text-red-200";
-  if (distance < 60)
-    return "bg-yellow-100 border-yellow-300 text-yellow-800 dark:bg-yellow-900/50 dark:border-yellow-700 dark:text-yellow-200";
-  return "bg-green-100 border-green-300 text-green-800 dark:bg-green-900/50 dark:border-green-700 dark:text-green-200";
+// Helper function to get status indicator color
+const getStatusColor = (value: number, warnThreshold: number, dangerThreshold: number) => {
+  if (value >= dangerThreshold) return "bg-red-500";
+  if (value >= warnThreshold) return "bg-yellow-500";
+  return "bg-green-500";
 };
 
-// A simple progress bar component
-const ProgressBar = ({
-  value,
-  max,
-  colorClass,
+// Sensor module component
+const SensorModule = ({ 
+  title, 
+  icon: Icon, 
+  value, 
+  unit, 
+  warnThreshold, 
+  dangerThreshold, 
+  status 
 }: {
+  title: string;
+  icon: React.ComponentType<any>;
   value: number;
-  max: number;
-  colorClass: string;
+  unit: string;
+  warnThreshold: number;
+  dangerThreshold: number;
+  status: "normal" | "warn" | "danger";
 }) => (
-  <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
-    <div
-      className={`${colorClass} h-2.5 rounded-full`}
-      style={{ width: `${(value / max) * 100}%` }}
-    ></div>
+  <div className="bg-black border border-green-500/50 rounded-lg p-3 relative">
+    <div className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
+      status === "danger" ? "bg-red-500" : status === "warn" ? "bg-yellow-500" : "bg-green-500"
+    }`}></div>
+    <div className="flex items-center gap-2 mb-2">
+      <Icon className="text-green-400" size={16} />
+      <span className="text-green-400 font-mono text-xs font-bold">{title}</span>
+    </div>
+    <div className="text-green-300 font-mono text-lg font-bold mb-1">
+      {value.toFixed(1)} {unit}
+    </div>
+    <div className="text-green-500/70 font-mono text-xs">
+      <div>Warn: {warnThreshold}</div>
+      <div>Danger: {dangerThreshold}</div>
+    </div>
   </div>
 );
 
 export default function SensorPanel({ apiBase }: { apiBase: string }) {
-  const [data, setData] = useState<SensorData | null>(null);
-  const [status, setStatus] = useState<
-    "connecting" | "connected" | "disconnected"
-  >("connecting");
+  const [data, setData] = useState<SensorData>({
+    temperature: 25.0,
+    gasLevel: 120.0,
+    tiltAngle: 0.0,
+    emf: 35.0,
+    proximity: 50.0,
+  });
+  const [connected, setConnected] = useState(false);
 
+  // Connect to socket and listen for sensor updates
   useEffect(() => {
     const socket = getSocket(apiBase);
-
-    const onConnect = () => setStatus("connected");
-    const onDisconnect = () => setStatus("disconnected");
-    const onSensorUpdate = (d: SensorData) => setData(d);
-    const onConnectError = (err: any) => console.error("socket error", err);
+    
+    const onConnect = () => setConnected(true);
+    const onDisconnect = () => setConnected(false);
+    const onSensorUpdate = (sensorData: any) => {
+      console.log("Sensor data received:", sensorData);
+      setData(prevData => {
+        // Handle different sensor data formats from your server
+        const newData = { ...prevData };
+        
+        // Direct sensor values
+        if (sensorData.temp !== undefined) newData.temperature = sensorData.temp;
+        if (sensorData.gas !== undefined) newData.gasLevel = sensorData.gas;
+        if (sensorData.tilt !== undefined) newData.tiltAngle = sensorData.tilt;
+        if (sensorData.emf !== undefined) newData.emf = sensorData.emf;
+        if (sensorData.distance !== undefined) newData.proximity = sensorData.distance;
+        
+        // DHT11 sensor data
+        if (sensorData.DHT11?.temperature !== undefined) {
+          newData.temperature = sensorData.DHT11.temperature;
+        }
+        
+        // MPU6050 sensor data - calculate tilt from accelerometer
+        if (sensorData.MPU6050) {
+          const { accelX, accelY, accelZ } = sensorData.MPU6050;
+          const tilt = Math.atan2(accelY, Math.sqrt(accelX * accelX + accelZ * accelZ)) * (180 / Math.PI);
+          newData.tiltAngle = Math.abs(tilt);
+        }
+        
+        // Ultrasonic sensor data - use first sensor value
+        if (sensorData.Ultrasonic) {
+          const distances = Object.values(sensorData.Ultrasonic);
+          if (distances.length > 0) {
+            newData.proximity = distances[0] as number;
+          }
+        }
+        
+        return newData;
+      });
+    };
 
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("sensor_update", onSensorUpdate);
-    socket.on("connect_error", onConnectError);
 
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       socket.off("sensor_update", onSensorUpdate);
-      socket.off("connect_error", onConnectError);
     };
   }, [apiBase]);
 
-  const StatusIndicator = () => (
-    <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-4">
-      {status === "connected" && (
-        <CheckCircle className="h-4 w-4 text-green-500" />
-      )}
-      {status === "disconnected" && (
-        <XCircle className="h-4 w-4 text-red-500" />
-      )}
-      {status === "connecting" && (
-        <RefreshCw className="h-4 w-4 animate-spin" />
-      )}
-      <span className="capitalize">{status}</span>
-    </div>
-  );
-
-  // Display a loading skeleton while waiting for the first data packet
-  if (status === "connecting" && !data) {
-    return (
-      <div className="p-4">
-        <StatusIndicator />
-        <div className="grid gap-4 md:grid-cols-2">
-          {[...Array(3)].map((_, i) => (
-            <Card key={i} className="shadow-lg md:col-span-1">
-              <CardHeader>
-                <div className="h-6 w-32 bg-gray-200 dark:bg-gray-800 rounded animate-pulse"></div>
-              </CardHeader>
-              <CardContent>
-                <div className="h-16 w-full bg-gray-200 dark:bg-gray-800 rounded animate-pulse"></div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  const getStatus = (value: number, warnThreshold: number, dangerThreshold: number) => {
+    if (value >= dangerThreshold) return "danger";
+    if (value >= warnThreshold) return "warn";
+    return "normal";
+  };
 
   return (
-    <div className="p-4">
-      <StatusIndicator />
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {/* DHT11 */}
-        <Card className="shadow-lg">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-blue-600">
-              <Thermometer /> DHT11
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {data?.DHT11 ? (
-              <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span>Temperature</span>
-                    <span>{data.DHT11.temperature.toFixed(1)} °C</span>
-                  </div>
-                  <ProgressBar
-                    value={data.DHT11.temperature}
-                    max={50}
-                    colorClass="bg-red-400"
-                  />
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span>Humidity</span>
-                    <span>{data.DHT11.humidity.toFixed(1)} %</span>
-                  </div>
-                  <ProgressBar
-                    value={data.DHT11.humidity}
-                    max={100}
-                    colorClass="bg-blue-400"
-                  />
-                </div>
-              </div>
-            ) : (
-              <p className="text-gray-500 dark:text-gray-400">No data</p>
-            )}
-          </CardContent>
-        </Card>
+    <div className="space-y-3">
+      {/* Connection Status */}
+      <div className="text-center">
+        <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border ${
+          connected 
+            ? "bg-green-500/20 border-green-500/50 text-green-400" 
+            : "bg-red-500/20 border-red-500/50 text-red-400"
+        }`}>
+          {connected ? <CheckCircle size={12} /> : <XCircle size={12} />}
+          {connected ? "SENSORS: ONLINE" : "SENSORS: OFFLINE"}
+        </div>
+      </div>
 
-        {/* MPU6050 */}
-        <Card className="shadow-lg">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-green-600">
-              <ArrowRightLeft /> MPU6050
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {data?.MPU6050 ? (
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  AccelX:
-                </span>{" "}
-                <span>{data.MPU6050.accelX}</span>
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  AccelY:
-                </span>{" "}
-                <span>{data.MPU6050.accelY}</span>
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  AccelZ:
-                </span>{" "}
-                <span>{data.MPU6050.accelZ}</span>
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  GyroX:
-                </span>{" "}
-                <span>{data.MPU6050.gyroX}</span>
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  GyroY:
-                </span>{" "}
-                <span>{data.MPU6050.gyroY}</span>
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  GyroZ:
-                </span>{" "}
-                <span>{data.MPU6050.gyroZ}</span>
-              </div>
-            ) : (
-              <p className="text-gray-500 dark:text-gray-400">No data</p>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Ultrasonic */}
-        <Card className="shadow-lg md:col-span-2 lg:col-span-1">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-purple-600">
-              <Droplets /> Ultrasonic
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {data?.Ultrasonic ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-center text-xs">
-                {Object.entries(data.Ultrasonic).map(([id, val]) => (
-                  <div
-                    key={id}
-                    className={`p-2 rounded-md border font-medium transition-colors ${getDistanceColor(val)}`}
-                  >
-                    <div className="font-semibold">Sensor {id}</div>
-                    <div className="text-lg font-bold">{val} cm</div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-gray-500 dark:text-gray-400">No data</p>
-            )}
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 gap-3">
+        <SensorModule
+          title="TEMPERATURE"
+          icon={Thermometer}
+          value={data.temperature || 25.0}
+          unit="°C"
+          warnThreshold={45}
+          dangerThreshold={60}
+          status={getStatus(data.temperature || 25.0, 45, 60)}
+        />
+        <SensorModule
+          title="GAS LEVEL"
+          icon={Zap}
+          value={data.gasLevel || 120.0}
+          unit="ppm"
+          warnThreshold={200}
+          dangerThreshold={400}
+          status={getStatus(data.gasLevel || 120.0, 200, 400)}
+        />
+        <SensorModule
+          title="TILT ANGLE"
+          icon={Compass}
+          value={data.tiltAngle || 0.0}
+          unit="°"
+          warnThreshold={15}
+          dangerThreshold={30}
+          status={getStatus(data.tiltAngle || 0.0, 15, 30)}
+        />
+        <SensorModule
+          title="EMF"
+          icon={Wifi}
+          value={data.emf || 35.0}
+          unit="µT"
+          warnThreshold={50}
+          dangerThreshold={120}
+          status={getStatus(data.emf || 35.0, 50, 120)}
+        />
+      </div>
+      <div className="grid grid-cols-1">
+        <SensorModule
+          title="PROXIMITY"
+          icon={Target}
+          value={data.proximity || 50.0}
+          unit="cm"
+          warnThreshold={30}
+          dangerThreshold={10}
+          status={getStatus(data.proximity || 50.0, 30, 10)}
+        />
       </div>
     </div>
   );
