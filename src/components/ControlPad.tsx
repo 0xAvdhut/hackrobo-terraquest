@@ -8,10 +8,45 @@ export default function ControlPad({ apiBase }: { apiBase: string }) {
   const [speed, setSpeed] = useState<number>(120);
   const [auto, setAuto] = useState<boolean>(false);
 
+  const sendCommand = async (action: string, params: any = {}) => {
+    try {
+      const response = await fetch(`${apiBase}/send_command`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action, ...params }),
+      });
+      
+      if (response.ok) {
+        const result = await response.json();
+        console.log('Command result:', result);
+      } else {
+        console.error('Command failed:', response.statusText);
+      }
+    } catch (error) {
+      console.error('Error sending command:', error);
+    }
+  };
+
   const emitMove = (dir: Direction | "stop") => {
-    const socket = getSocket(apiBase);
-    const payload = { type: "control", action: dir, speed };
-    socket.emit("control", payload);
+    switch (dir) {
+      case "up":
+        sendCommand("move_forward", { distance_cm: 20 });
+        break;
+      case "down":
+        sendCommand("move_forward", { distance_cm: -20 }); // Move backward
+        break;
+      case "left":
+        sendCommand("turn", { angle_deg: -30 }); // Turn left
+        break;
+      case "right":
+        sendCommand("turn", { angle_deg: 30 }); // Turn right
+        break;
+      case "stop":
+        sendCommand("stop");
+        break;
+    }
   };
 
   useEffect(() => {

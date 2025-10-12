@@ -11,10 +11,11 @@ import SettingsModal from "@/components/SettingsModal";
 import { useApiBase } from "@/lib/useApiBase";
 import MissionStatus from "@/components/MissionStatus";
 import ThermalAnomalyPanels from "@/components/ThermalAnomalyPanels";
+import OccupancyMap from "@/components/OccupancyMap";
 
 export default function Page() {
   const [apiBase, setApiBase] = useApiBase(
-    process.env.NEXT_PUBLIC_API_BASE || "http://localhost:5000"
+    process.env.NEXT_PUBLIC_API_BASE || "http://10.130.194.65:5000/"
   );
   const [settingsOpen, setSettingsOpen] = React.useState(false);
 
@@ -26,11 +27,10 @@ export default function Page() {
           projectTitle="Project Sentinel"
           onOpenSettings={() => setSettingsOpen(true)}
         />
-
-      <div className="mx-auto max-w-7xl px-4 py-6 grid gap-4 grid-cols-12">
+  c      <div className="mx-auto max-w-7xl px-4 py-6 grid gap-4 grid-cols-12">
         {/* Left panel - System Console */}
         <div className="col-span-12 lg:col-span-3 space-y-4">
-          <SystemConsole apiBase={apiBase} />
+          <SystemConsole apiBase={apiBase}  />
           <ControlPad apiBase={apiBase} />
         </div>
 
@@ -39,8 +39,9 @@ export default function Page() {
           <VideoFeed apiBase={apiBase} filterMode="matrix" overlayEnabled={true} />
         </div>
 
-        {/* Right panel - Sensors */}
+        {/* Right panel - Sensors and Map */}
         <div className="col-span-12 lg:col-span-3 space-y-4">
+          <OccupancyMap apiBase={apiBase} />
           <SensorPanel apiBase={apiBase} />
         </div>
       </div>

@@ -31,8 +31,8 @@ export default function VideoFeed({
       console.log("Socket disconnected from:", base);
       setConnected(false);
     };
-    const onCameraFrame = (frameData: ArrayBuffer) => {
-      console.log("Received camera frame data:", frameData.byteLength, "bytes");
+    const onCameraFrame = (frameData: ArrayBuffer | Uint8Array) => {
+      console.log("Received camera frame data:", frameData.byteLength || frameData.length, "bytes");
       if (canvasRef.current && imgRef.current) {
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d');
@@ -43,7 +43,9 @@ export default function VideoFeed({
           img.style.display = 'none';
           canvas.style.display = 'block';
           
-          const blob = new Blob([frameData], { type: 'image/jpeg' });
+          // Convert to proper ArrayBuffer if needed
+          const buffer = frameData instanceof ArrayBuffer ? frameData : frameData.buffer;
+          const blob = new Blob([buffer], { type: 'image/jpeg' });
           const url = URL.createObjectURL(blob);
           
           const tempImg = new Image();
@@ -53,6 +55,11 @@ export default function VideoFeed({
             ctx.drawImage(tempImg, 0, 0);
             URL.revokeObjectURL(url);
             setConnected(true);
+          };
+          
+          tempImg.onerror = () => {
+            console.error("Failed to load camera frame image");
+            URL.revokeObjectURL(url);
           };
           
           tempImg.src = url;
